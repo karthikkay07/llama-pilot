@@ -1,5 +1,4 @@
 from runner import run_inference
-from profiler import get_system_info
 from agent import recommend_config
 
 PROMPT = "Explain GPUs simply."
