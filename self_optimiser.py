@@ -1,5 +1,6 @@
 from runner import run_inference
 from agent import recommend_config
+from regression_detection import detect_regression
 
 PROMPT = "Explain GPUs simply."
 
@@ -26,6 +27,11 @@ def evaluate(prompt, cfg):
 print("\nINITIAL RUN")
 baseline = evaluate(PROMPT, config)
 print("Baseline:", baseline)
+
+status = detect_regression(baseline)
+print("\nRegression Status:", status)
+if "Regression" in status:
+    print("Suggest re-optimization")
 
 metrics = {
     **baseline,
