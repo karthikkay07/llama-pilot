@@ -1,8 +1,13 @@
 from runner import run_inference
 from config_manager import save_config
+from objective_function import compute_score
+from strategy import get_weights
+from knowledge_base import is_bad_config, remember_bad_config
 import copy
+import psutil
 
 PROMPT = "Explain GPUs simply."
+MODE = "balanced"
 
 baseline_config = {
     "threads": 10,
@@ -13,6 +18,7 @@ baseline_config = {
 
 MAX_ITERATIONS = 5
 
+
 def evaluate(cfg):
     latency, tokens_sec = run_inference(
         PROMPT,
@@ -20,15 +26,14 @@ def evaluate(cfg):
         cfg["batch"],
         model_path=cfg["model_path"]
     )
+    ram_percent = psutil.virtual_memory().percent
 
     return {
         "latency_sec": latency,
-        "tokens_per_sec": tokens_sec
+        "tokens_per_sec": tokens_sec,
+        "ram_used_percent": ram_percent
     }
 
-# Optimization Score (adjustable philosophy)
-def compute_score(metrics):
-    return metrics["tokens_per_sec"] - (metrics["latency_sec"] * 0.5)
 
 def generate_candidates(cfg):
     candidates = []
@@ -46,9 +51,11 @@ def generate_candidates(cfg):
 
     return candidates
 
+
 current_best = baseline_config
 best_metrics = evaluate(current_best)
-best_score = compute_score(best_metrics)
+weights = get_weights(MODE)
+best_score = compute_score(best_metrics, weights)
 
 print("\nStarting Auto-Optimization...\n")
 
@@ -58,10 +65,14 @@ for iteration in range(MAX_ITERATIONS):
 
     candidates = generate_candidates(current_best)
     improved = False
+    weights = get_weights(MODE)
 
     for cfg in candidates:
+        if is_bad_config(cfg):
+            continue
+
         metrics = evaluate(cfg)
-        score = compute_score(metrics)
+        score = compute_score(metrics, weights)
 
         print({
             "threads": cfg["threads"],
@@ -76,6 +87,8 @@ for iteration in range(MAX_ITERATIONS):
             best_metrics = metrics
             current_best = cfg
             improved = True
+        else:
+            remember_bad_config(cfg)
 
     if not improved:
         print("\n✅ Converged → No better config found")
