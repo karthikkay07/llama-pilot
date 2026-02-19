@@ -12,7 +12,7 @@ current_config = {
 }
 
 # Run inference
-latency, tokens_sec = run_inference(
+latency, tokens_sec, _ = run_inference(
     PROMPT,
     current_config["threads"],
     current_config["batch"],

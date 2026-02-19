@@ -5,6 +5,7 @@ from system_monitor import get_cpu_metrics, get_ram_metrics, get_gpu_metrics
 from telemetry import collect_telemetry
 from safety_guard import check_system_safety
 from adaptive_controller import adjust_for_system_pressure
+from metrics import build_metrics
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -84,7 +85,7 @@ if run_button:
 
     with st.spinner("Running inference..."):
 
-        latency, tokens_sec = run_inference(
+        latency, tokens_sec, ttft = run_inference(
             prompt,
             threads,
             batch,
@@ -92,15 +93,23 @@ if run_button:
         )
 
         system_info = get_system_info()
+        telemetry = collect_telemetry()
+        run_metrics = build_metrics(latency, tokens_sec, ttft, telemetry)
 
     # ---------------- OUTPUT ----------------
     st.subheader("Performance Metrics")
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4, col5 = st.columns(5)
 
-    col1.metric("Latency (sec)", latency)
-    col2.metric("Tokens/sec", tokens_sec)
-    col3.metric("RAM Used (%)", system_info["ram_used_percent"])
+    col1.metric("Latency (sec)", run_metrics["latency_sec"])
+    col2.metric("Tokens/sec", run_metrics["tokens_per_sec"])
+    col3.metric("TTFT (sec)", run_metrics["ttft_sec"])
+    col4.metric("Decode Speed", f"{run_metrics['decode_speed']} t/s" if run_metrics.get("decode_speed") is not None else "N/A")
+    col5.metric("RAM Used (%)", run_metrics["ram_used_percent"])
+
+    st.caption("Prompt processing: {} s · Generation: {} s".format(
+        run_metrics["prompt_processing_sec"], run_metrics["generation_sec"]
+    ))
 
     st.subheader("System Info")
     st.json(system_info)

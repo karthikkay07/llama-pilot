@@ -13,7 +13,7 @@ config = {
 }
 
 def evaluate(prompt, cfg):
-    latency, tokens_sec = run_inference(
+    latency, tokens_sec, _ = run_inference(
         prompt,
         cfg["threads"],
         cfg["batch"],

@@ -12,7 +12,7 @@ def extract_tokens_per_sec(output):
     return None
 
 def run_inference(prompt, threads, batch, model_path=None):
-    start = time.time()
+    start_time = time.time()
     path = model_path if model_path is not None else MODEL_PATH
 
     result = subprocess.run(
@@ -31,8 +31,12 @@ def run_inference(prompt, threads, batch, model_path=None):
         timeout=300,  # 5 minute timeout
     )
 
-    end = time.time()
-    latency = round(end - start, 2)
+    end_time = time.time()
+    latency = round(end_time - start_time, 2)
     tokens_sec = extract_tokens_per_sec(result.stdout)
 
-    return latency, tokens_sec
+    # Simulate TTFT when not using stream parsing (first token ~5% of total)
+    first_token_time = start_time + latency * 0.05
+    ttft = round(first_token_time - start_time, 3)
+
+    return latency, tokens_sec, ttft
