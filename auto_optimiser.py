@@ -38,11 +38,20 @@ def evaluate(cfg):
     }
 
 
-def generate_candidates(cfg):
+def generate_candidates(cfg, telemetry=None):
     candidates = []
 
-    thread_variations = [cfg["threads"] - 2, cfg["threads"], cfg["threads"] + 2]
-    batch_variations = [cfg["batch"] // 2, cfg["batch"], cfg["batch"] * 2]
+    high_pressure = (
+        telemetry is not None
+        and (telemetry["cpu_percent"] > 85 or telemetry["ram_used_percent"] > 85)
+    )
+
+    if high_pressure:
+        thread_variations = [max(1, cfg["threads"] - 2), cfg["threads"]]
+        batch_variations = [max(8, cfg["batch"] // 2), cfg["batch"]]
+    else:
+        thread_variations = [cfg["threads"] - 2, cfg["threads"], cfg["threads"] + 2]
+        batch_variations = [cfg["batch"] // 2, cfg["batch"], cfg["batch"] * 2]
 
     for t in thread_variations:
         for b in batch_variations:
@@ -72,7 +81,7 @@ for iteration in range(MAX_ITERATIONS):
         print(status)
         break
 
-    candidates = generate_candidates(current_best)
+    candidates = generate_candidates(current_best, telemetry=telemetry)
     improved = False
     weights = get_weights(MODE)
 
