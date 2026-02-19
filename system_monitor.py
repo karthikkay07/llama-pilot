@@ -35,5 +35,5 @@ def get_gpu_metrics():
             "gpu_temp_c": float(temp)
         }
 
-    except:
+    except Exception:
         return None  # No GPU / nvidia-smi unavailable
