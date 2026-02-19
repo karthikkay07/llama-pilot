@@ -23,7 +23,7 @@ MAX_ITERATIONS = 5
 
 
 def evaluate(cfg):
-    latency, tokens_sec = run_inference(
+    latency, tokens_sec, _ttft = run_inference(
         PROMPT,
         cfg["threads"],
         cfg["batch"],

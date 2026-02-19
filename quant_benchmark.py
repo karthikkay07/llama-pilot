@@ -11,7 +11,7 @@ MODELS = {
 }
 
 for name, path in MODELS.items():
-    latency, tokens_sec = run_inference(PROMPT, THREADS, BATCH, model_path=path)
+    latency, tokens_sec, _ = run_inference(PROMPT, THREADS, BATCH, model_path=path)
 
     print(name, latency, tokens_sec)
 

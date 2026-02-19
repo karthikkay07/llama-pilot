@@ -10,7 +10,7 @@ baseline_config = {
 }
 
 def evaluate(cfg):
-    latency, tokens_sec = run_inference(
+    latency, tokens_sec, _ = run_inference(
         PROMPT,
         cfg["threads"],
         cfg["batch"],
