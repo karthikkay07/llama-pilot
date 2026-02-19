@@ -1,6 +1,7 @@
 import streamlit as st
 from runner import run_inference
 from profiler import get_system_info
+from system_monitor import get_cpu_metrics, get_ram_metrics, get_gpu_metrics
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -33,6 +34,23 @@ prompt = st.text_area(
 )
 
 run_button = st.button("Run Inference")
+
+# ---------------- SYSTEM TELEMETRY ----------------
+st.subheader("System Telemetry")
+
+cpu = get_cpu_metrics()
+ram = get_ram_metrics()
+gpu = get_gpu_metrics()
+
+col1, col2, col3 = st.columns(3)
+
+col1.metric("CPU Usage %", cpu["cpu_percent"])
+col2.metric("RAM Usage %", ram["ram_used_percent"])
+
+if gpu:
+    col3.metric("GPU Usage %", gpu["gpu_util_percent"])
+else:
+    col3.metric("GPU", "Not Available")
 
 # ---------------- EXECUTION ----------------
 if run_button:
