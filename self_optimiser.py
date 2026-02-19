@@ -1,6 +1,7 @@
 from runner import run_inference
 from agent import recommend_config
 from regression_detection import detect_regression
+from history_analyzer import get_best_historical_config
 
 PROMPT = "Explain GPUs simply."
 
@@ -32,6 +33,9 @@ status = detect_regression(baseline)
 print("\nRegression Status:", status)
 if "Regression" in status:
     print("Suggest re-optimization")
+
+best = get_best_historical_config()
+print("\n📊 Historical Best:", best)
 
 metrics = {
     **baseline,
