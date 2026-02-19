@@ -9,7 +9,7 @@ BATCH_SIZES = [16, 32, 64, 128, 256, 512]
 results = []
 
 for b in BATCH_SIZES:
-    latency, tokens_sec = run_inference(PROMPT, THREADS, b)
+    latency, tokens_sec, _ = run_inference(PROMPT, THREADS, b)
 
     results.append({
         "batch": b,
