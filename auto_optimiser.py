@@ -3,6 +3,9 @@ from config_manager import save_config
 from objective_function import compute_score
 from strategy import get_weights
 from knowledge_base import is_bad_config, remember_bad_config
+from telemetry import collect_telemetry
+from adaptive_controller import adjust_for_system_pressure
+from safety_guard import check_system_safety
 import copy
 import psutil
 
@@ -35,11 +38,20 @@ def evaluate(cfg):
     }
 
 
-def generate_candidates(cfg):
+def generate_candidates(cfg, telemetry=None):
     candidates = []
 
-    thread_variations = [cfg["threads"] - 2, cfg["threads"], cfg["threads"] + 2]
-    batch_variations = [cfg["batch"] // 2, cfg["batch"], cfg["batch"] * 2]
+    high_pressure = (
+        telemetry is not None
+        and (telemetry["cpu_percent"] > 85 or telemetry["ram_used_percent"] > 85)
+    )
+
+    if high_pressure:
+        thread_variations = [max(1, cfg["threads"] - 2), cfg["threads"]]
+        batch_variations = [max(8, cfg["batch"] // 2), cfg["batch"]]
+    else:
+        thread_variations = [cfg["threads"] - 2, cfg["threads"], cfg["threads"] + 2]
+        batch_variations = [cfg["batch"] // 2, cfg["batch"], cfg["batch"] * 2]
 
     for t in thread_variations:
         for b in batch_variations:
@@ -63,20 +75,28 @@ for iteration in range(MAX_ITERATIONS):
 
     print(f"\nITERATION {iteration + 1}")
 
-    candidates = generate_candidates(current_best)
+    telemetry = collect_telemetry()
+    status = check_system_safety(telemetry)
+    if "CRITICAL" in status or "SATURATION" in status:
+        print(status)
+        break
+
+    candidates = generate_candidates(current_best, telemetry=telemetry)
     improved = False
     weights = get_weights(MODE)
 
     for cfg in candidates:
-        if is_bad_config(cfg):
+        candidate_cfg = adjust_for_system_pressure(cfg, telemetry)
+
+        if is_bad_config(candidate_cfg):
             continue
 
-        metrics = evaluate(cfg)
+        metrics = evaluate(candidate_cfg)
         score = compute_score(metrics, weights)
 
         print({
-            "threads": cfg["threads"],
-            "batch": cfg["batch"],
+            "threads": candidate_cfg["threads"],
+            "batch": candidate_cfg["batch"],
             "latency": metrics["latency_sec"],
             "tokens/sec": metrics["tokens_per_sec"],
             "score": round(score, 2)
@@ -85,10 +105,10 @@ for iteration in range(MAX_ITERATIONS):
         if score > best_score:
             best_score = score
             best_metrics = metrics
-            current_best = cfg
+            current_best = candidate_cfg
             improved = True
         else:
-            remember_bad_config(cfg)
+            remember_bad_config(candidate_cfg)
 
     if not improved:
         print("\nConverged → No better config found")
