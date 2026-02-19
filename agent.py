@@ -20,9 +20,13 @@ def recommend_config(metrics, mode="balanced"):
         if tokens_sec < 30:
             new_config["threads"] = min(metrics["threads"] + 2, 12)
 
-    return {
+    result = {
         "threads": new_config["threads"],
         "batch": new_config["batch"],
-        "model": new_config["model"],
-        "model_path": new_config["model_path"]
+        "model": new_config["model"]
     }
+    
+    if "model_path" in new_config:
+        result["model_path"] = new_config["model_path"]
+    
+    return result
