@@ -1,0 +1,89 @@
+from runner import run_inference
+from config_manager import save_config
+import copy
+
+PROMPT = "Explain GPUs simply."
+
+baseline_config = {
+    "threads": 10,
+    "batch": 32,
+    "model": "Q8_0",
+    "model_path": r"C:\Users\karth\llama.cpp\models\tinyllama-1.1b-chat-v1.0.Q8_0.gguf"
+}
+
+MAX_ITERATIONS = 5
+
+def evaluate(cfg):
+    latency, tokens_sec = run_inference(
+        PROMPT,
+        cfg["threads"],
+        cfg["batch"],
+        model_path=cfg["model_path"]
+    )
+
+    return {
+        "latency_sec": latency,
+        "tokens_per_sec": tokens_sec
+    }
+
+# Optimization Score (adjustable philosophy)
+def compute_score(metrics):
+    return metrics["tokens_per_sec"] - (metrics["latency_sec"] * 0.5)
+
+def generate_candidates(cfg):
+    candidates = []
+
+    thread_variations = [cfg["threads"] - 2, cfg["threads"], cfg["threads"] + 2]
+    batch_variations = [cfg["batch"] // 2, cfg["batch"], cfg["batch"] * 2]
+
+    for t in thread_variations:
+        for b in batch_variations:
+            if 1 <= t <= 12 and 8 <= b <= 512:
+                candidate = copy.deepcopy(cfg)
+                candidate["threads"] = t
+                candidate["batch"] = b
+                candidates.append(candidate)
+
+    return candidates
+
+current_best = baseline_config
+best_metrics = evaluate(current_best)
+best_score = compute_score(best_metrics)
+
+print("\nStarting Auto-Optimization...\n")
+
+for iteration in range(MAX_ITERATIONS):
+
+    print(f"\nITERATION {iteration + 1}")
+
+    candidates = generate_candidates(current_best)
+    improved = False
+
+    for cfg in candidates:
+        metrics = evaluate(cfg)
+        score = compute_score(metrics)
+
+        print({
+            "threads": cfg["threads"],
+            "batch": cfg["batch"],
+            "latency": metrics["latency_sec"],
+            "tokens/sec": metrics["tokens_per_sec"],
+            "score": round(score, 2)
+        })
+
+        if score > best_score:
+            best_score = score
+            best_metrics = metrics
+            current_best = cfg
+            improved = True
+
+    if not improved:
+        print("\n✅ Converged → No better config found")
+        break
+
+print("\nFINAL BEST CONFIG")
+print(current_best)
+
+save_config(current_best)
+
+print("\nSaved to best_config.json")

@@ -11,13 +11,14 @@ def extract_tokens_per_sec(output):
         return float(match.group(1))
     return None
 
-def run_inference(prompt, threads, batch):
+def run_inference(prompt, threads, batch, model_path=None):
     start = time.time()
+    path = model_path if model_path is not None else MODEL_PATH
 
     result = subprocess.run(
         [
             LLAMA_CLI,
-            "-m", MODEL_PATH,
+            "-m", path,
             "-p", prompt,
             "-t", str(threads),
             "-b", str(batch),
