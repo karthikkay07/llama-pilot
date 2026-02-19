@@ -16,6 +16,11 @@ model_choice = st.sidebar.selectbox(
     ["Q4_K_M", "Q8_0"]
 )
 
+mode = st.sidebar.selectbox(
+    "Optimization Mode",
+    ["balanced", "latency", "throughput", "memory"]
+)
+
 threads = st.sidebar.slider("Threads", 1, 12, 10)
 batch = st.sidebar.slider("Batch Size", 8, 512, 32)
 
