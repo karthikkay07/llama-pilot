@@ -2,6 +2,9 @@ import streamlit as st
 from runner import run_inference
 from profiler import get_system_info
 from system_monitor import get_cpu_metrics, get_ram_metrics, get_gpu_metrics
+from telemetry import collect_telemetry
+from safety_guard import check_system_safety
+from adaptive_controller import adjust_for_system_pressure
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -56,6 +59,25 @@ if gpu:
     col3.metric("GPU Usage %", gpu["gpu_util_percent"])
 else:
     col3.metric("GPU", "Not Available")
+
+# ---------------- LIVE SYSTEM PRESSURE ----------------
+st.subheader("System Pressure")
+
+telemetry = collect_telemetry()
+safety_status = check_system_safety(telemetry)
+
+p1, p2, p3 = st.columns(3)
+p1.metric("CPU Load", f"{telemetry['cpu_percent']}%")
+p2.metric("RAM Pressure", f"{telemetry['ram_used_percent']}%")
+p3.metric("Safety Status", safety_status)
+
+current_cfg = {"threads": threads, "batch": batch, "model_path": model_path}
+adjusted = adjust_for_system_pressure(current_cfg, telemetry)
+if adjusted["threads"] != threads or adjusted["batch"] != batch:
+    st.caption("Adaptive adjustments under pressure: "
+               f"threads {threads} → {adjusted['threads']}, batch {batch} → {adjusted['batch']}")
+else:
+    st.caption("No adaptive adjustments (load within safe range).")
 
 # ---------------- EXECUTION ----------------
 if run_button:
