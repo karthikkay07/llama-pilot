@@ -34,6 +34,7 @@ print("\n=== CURRENT METRICS ===")
 print(metrics)
 
 # Agent recommendation
+# mode: latency, throughput, balanced
 recommendation = recommend_config(metrics, mode="balanced")
 
 print("\n=== AGENT RECOMMENDATION ===")
