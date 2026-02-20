@@ -3,3 +3,4 @@ psutil
 matplotlib
 pytest
 ruff
+optuna
