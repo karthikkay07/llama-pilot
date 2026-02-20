@@ -6,6 +6,7 @@ from telemetry import collect_telemetry
 from safety_guard import check_system_safety
 from adaptive_controller import adjust_for_system_pressure
 from metrics import build_metrics
+from bayesian_optimiser import run_bayesian_optimization
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -27,6 +28,7 @@ mode = st.sidebar.selectbox(
 
 threads = st.sidebar.slider("Threads", 1, 12, 10)
 batch = st.sidebar.slider("Batch Size", 8, 512, 32)
+n_trials = st.sidebar.slider("Bayesian Trials", 5, 30, 15)
 
 # ---------------- MODEL PATH ----------------
 MODEL_PATHS = {
@@ -42,7 +44,9 @@ prompt = st.text_area(
     "Explain GPUs simply."
 )
 
-run_button = st.button("Run Inference")
+col_btn1, col_btn2 = st.columns(2)
+run_button = col_btn1.button("Run Inference")
+bayesian_button = col_btn2.button("Run Bayesian Optimiser")
 
 # ---------------- SYSTEM TELEMETRY ----------------
 st.subheader("System Telemetry")
@@ -113,3 +117,19 @@ if run_button:
 
     st.subheader("System Info")
     st.json(system_info)
+
+# ---------------- BAYESIAN OPTIMIZATION ----------------
+if bayesian_button:
+    with st.spinner("Running Bayesian optimization (this may take a while)..."):
+        best_params, best_score = run_bayesian_optimization(
+            n_trials=n_trials,
+            prompt=prompt,
+            model_path=model_path,
+            mode=mode
+        )
+    
+    st.subheader("Bayesian Optimization Results")
+    st.success(f"Best Score: {best_score:.2f}")
+    st.json(best_params)
+    
+    st.caption(f"Optimized over {n_trials} trials using {mode} mode.")
