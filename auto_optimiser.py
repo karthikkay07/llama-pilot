@@ -6,6 +6,7 @@ from knowledge_base import is_bad_config, remember_bad_config
 from telemetry import collect_telemetry
 from adaptive_controller import adjust_for_system_pressure
 from safety_guard import check_system_safety
+from meta_learner import MetaLearner
 import copy
 import psutil
 
@@ -64,10 +65,14 @@ def generate_candidates(cfg, telemetry=None):
     return candidates
 
 
+learner = MetaLearner()
+learner.train()
+
 current_best = baseline_config
 best_metrics = evaluate(current_best)
 weights = get_weights(MODE)
 best_score = compute_score(best_metrics, weights)
+current_best_tokens = best_metrics["tokens_per_sec"]
 
 print("\nStarting Auto-Optimization...\n")
 
@@ -91,6 +96,11 @@ for iteration in range(MAX_ITERATIONS):
         if is_bad_config(candidate_cfg):
             continue
 
+        # Meta-learner prediction filter
+        prediction = learner.predict(candidate_cfg["threads"], candidate_cfg["batch"])
+        if prediction and prediction < current_best_tokens:
+            continue  # skip weak configs
+
         metrics = evaluate(candidate_cfg)
         score = compute_score(metrics, weights)
 
@@ -106,6 +116,7 @@ for iteration in range(MAX_ITERATIONS):
             best_score = score
             best_metrics = metrics
             current_best = candidate_cfg
+            current_best_tokens = metrics["tokens_per_sec"]
             improved = True
         else:
             remember_bad_config(candidate_cfg)
