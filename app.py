@@ -12,6 +12,10 @@ from bayesian_optimiser import run_bayesian_optimization
 from workload_classifier import classify_workload
 from workload_strategy import map_workload_to_mode
 from reasoning import generate_reasoning
+from hardware_detector import detect_hardware
+from hardware_selector import select_hardware, compute_gpu_score, compute_cpu_score
+from backend_router import route_backend
+from decision_trail import log_decision_trail
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -55,6 +59,18 @@ detected_mode = map_workload_to_mode(workload)
 st.info(f"Workload Type: {workload}")
 st.info(f"Optimization Strategy: {detected_mode}")
 
+telemetry = collect_telemetry()
+hw = detect_hardware(telemetry)
+hardware_choice, reason, gpu_score, cpu_score = select_hardware(workload, telemetry, hw)
+log_decision_trail(workload, telemetry, gpu_score, cpu_score, hardware_choice, reason)
+backend = route_backend(hardware_choice)
+
+st.subheader("Hardware Decision")
+st.success(f"Selected: {hardware_choice.upper()} (backend: {backend})")
+st.write("Reason:", reason)
+if gpu_score is not None:
+    st.caption(f"GPU score: {gpu_score:.2f}, CPU score: {cpu_score:.2f}")
+
 col_btn1, col_btn2 = st.columns(2)
 run_button = col_btn1.button("Run Inference")
 bayesian_button = col_btn2.button("Run Bayesian Optimiser")
@@ -77,7 +93,6 @@ else:
 # ---------------- LIVE SYSTEM PRESSURE ----------------
 st.subheader("System Pressure")
 
-telemetry = collect_telemetry()
 safety_status = check_system_safety(telemetry)
 
 p1, p2, p3 = st.columns(3)
