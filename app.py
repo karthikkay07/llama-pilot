@@ -1,5 +1,7 @@
+import os
+import pandas as pd
 import streamlit as st
-from runner import run_inference
+from runner import run_inference, run_inference_stream
 from profiler import get_system_info
 from system_monitor import get_cpu_metrics, get_ram_metrics, get_gpu_metrics
 from telemetry import collect_telemetry
@@ -9,6 +11,7 @@ from metrics import build_metrics
 from bayesian_optimiser import run_bayesian_optimization
 from workload_classifier import classify_workload
 from workload_strategy import map_workload_to_mode
+from reasoning import generate_reasoning
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -31,6 +34,7 @@ mode = st.sidebar.selectbox(
 threads = st.sidebar.slider("Threads", 1, 12, 10)
 batch = st.sidebar.slider("Batch Size", 8, 512, 32)
 n_trials = st.sidebar.slider("Bayesian Trials", 5, 30, 15)
+auto_optimize = st.sidebar.checkbox("Enable Auto-Optimization")
 
 # ---------------- MODEL PATH ----------------
 MODEL_PATHS = {
@@ -46,7 +50,6 @@ prompt = st.text_area(
     "Explain GPUs simply."
 )
 
-# Workload intelligence
 workload = classify_workload(prompt)
 detected_mode = map_workload_to_mode(workload)
 st.info(f"Workload Type: {workload}")
@@ -64,10 +67,8 @@ ram = get_ram_metrics()
 gpu = get_gpu_metrics()
 
 col1, col2, col3 = st.columns(3)
-
 col1.metric("CPU Usage %", cpu["cpu_percent"])
 col2.metric("RAM Usage %", ram["ram_used_percent"])
-
 if gpu:
     col3.metric("GPU Usage %", gpu["gpu_util_percent"])
 else:
@@ -88,46 +89,99 @@ current_cfg = {"threads": threads, "batch": batch, "model_path": model_path}
 adjusted = adjust_for_system_pressure(current_cfg, telemetry)
 if adjusted["threads"] != threads or adjusted["batch"] != batch:
     st.caption("Adaptive adjustments under pressure: "
-               f"threads {threads} → {adjusted['threads']}, batch {batch} → {adjusted['batch']}")
+               f"threads {threads} -> {adjusted['threads']}, batch {batch} -> {adjusted['batch']}")
 else:
     st.caption("No adaptive adjustments (load within safe range).")
 
+# ---------------- PERFORMANCE HISTORY & CONFIG COMPARISON ----------------
+LOG_FILE = "logs/benchmark_history.csv"
+if os.path.exists(LOG_FILE):
+    df = pd.read_csv(LOG_FILE)
+    if not df.empty:
+        st.subheader("Performance History")
+        if "tokens_per_sec" in df.columns and "latency_sec" in df.columns:
+            st.line_chart(df[["tokens_per_sec", "latency_sec"]])
+
+        st.subheader("Config Comparison")
+        cols = [c for c in ["threads", "batch", "tokens_per_sec", "latency_sec"] if c in df.columns]
+        if cols:
+            st.dataframe(df[cols])
+
 # ---------------- EXECUTION ----------------
 if run_button:
+    execution_logs = []
+    run_threads, run_batch = threads, batch
+    best_config = None
+
+    if auto_optimize:
+        st.info("Optimizer running before inference...")
+        execution_logs.append(f"Workload detected -> {workload}")
+        execution_logs.append(f"Mode -> {detected_mode}")
+        execution_logs.append("Bayesian optimization started")
+        with st.spinner("Running Bayesian optimization..."):
+            best_params, best_score = run_bayesian_optimization(
+                n_trials=n_trials,
+                prompt=prompt,
+                model_path=model_path,
+                mode=detected_mode
+            )
+        run_threads = best_params["threads"]
+        run_batch = best_params["batch"]
+        best_config = {**best_params, "model_path": model_path}
+        execution_logs.append("Best config selected")
+        execution_logs.append(f"Trial best score: {best_score:.2f}")
+
+    execution_logs.append("Inference executed")
 
     with st.spinner("Running inference..."):
-
-        latency, tokens_sec, ttft = run_inference(
+        latency, tokens_sec, ttft, output_text = run_inference_stream(
             prompt,
-            threads,
-            batch,
+            run_threads,
+            run_batch,
             model_path=model_path
         )
-
         system_info = get_system_info()
         telemetry = collect_telemetry()
         run_metrics = build_metrics(latency, tokens_sec, ttft, telemetry)
 
-    # ---------------- OUTPUT ----------------
+    reasoning = generate_reasoning(workload, detected_mode, telemetry)
+
+    st.subheader("Agent Reasoning")
+    for reason in reasoning:
+        st.write("-", reason)
+
     st.subheader("Performance Metrics")
-
     col1, col2, col3, col4, col5 = st.columns(5)
-
     col1.metric("Latency (sec)", run_metrics["latency_sec"])
     col2.metric("Tokens/sec", run_metrics["tokens_per_sec"])
     col3.metric("TTFT (sec)", run_metrics["ttft_sec"])
     col4.metric("Decode Speed", f"{run_metrics['decode_speed']} t/s" if run_metrics.get("decode_speed") is not None else "N/A")
     col5.metric("RAM Used (%)", run_metrics["ram_used_percent"])
-
-    st.caption("Prompt processing: {} s · Generation: {} s".format(
+    st.caption("Prompt processing: {} s, Generation: {} s".format(
         run_metrics["prompt_processing_sec"], run_metrics["generation_sec"]
     ))
+
+    st.subheader("Model Response")
+    st.text_area("Inference Output", output_text or "(no output)", height=250, key="inference_output")
+
+    st.subheader("Execution Logs")
+    log_text = "\n".join(execution_logs)
+    st.code(log_text)
+
+    if best_config is not None:
+        st.subheader("Best Configuration")
+        st.json(best_config)
 
     st.subheader("System Info")
     st.json(system_info)
 
-# ---------------- BAYESIAN OPTIMIZATION ----------------
+# ---------------- BAYESIAN OPTIMIZATION (standalone) ----------------
 if bayesian_button:
+    execution_logs = []
+    execution_logs.append(f"Workload detected -> {workload}")
+    execution_logs.append(f"Mode -> {mode}")
+    execution_logs.append("Bayesian optimization started")
+
     with st.spinner("Running Bayesian optimization (this may take a while)..."):
         best_params, best_score = run_bayesian_optimization(
             n_trials=n_trials,
@@ -135,9 +189,17 @@ if bayesian_button:
             model_path=model_path,
             mode=mode
         )
-    
+
+    execution_logs.append("Best config selected")
+    execution_logs.append(f"Inference executed")
+
     st.subheader("Bayesian Optimization Results")
     st.success(f"Best Score: {best_score:.2f}")
     st.json(best_params)
-    
     st.caption(f"Optimized over {n_trials} trials using {mode} mode.")
+
+    st.subheader("Execution Logs")
+    st.code("\n".join(execution_logs))
+
+    st.subheader("Best Configuration")
+    st.json({**best_params, "model_path": model_path})
