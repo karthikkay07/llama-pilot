@@ -3,10 +3,12 @@ from runner import run_inference
 from telemetry import collect_telemetry
 from objective_function import compute_score
 from strategy import get_weights
+from workload_classifier import classify_workload
+from workload_strategy import map_workload_to_mode
 
 MODEL_PATH = r"C:\Users\karth\llama.cpp\models\tinyllama-1.1b-chat-v1.0.Q8_0.gguf"
 PROMPT = "Explain GPUs simply."
-MODE = "balanced"
+MODE = map_workload_to_mode(classify_workload(PROMPT))
 
 def objective(trial):
 
@@ -46,7 +48,9 @@ def run_bayesian_optimization(n_trials=15, prompt=None, model_path=None, mode=No
     if model_path is None:
         model_path = MODEL_PATH
     if mode is None:
-        mode = MODE
+        workload = classify_workload(prompt)
+        mode = map_workload_to_mode(workload)
+        print(f"Workload: {workload} -> mode: {mode}")
     
     def objective_with_context(trial):
         threads = trial.suggest_int("threads", 1, 12)

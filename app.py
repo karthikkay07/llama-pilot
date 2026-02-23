@@ -7,6 +7,8 @@ from safety_guard import check_system_safety
 from adaptive_controller import adjust_for_system_pressure
 from metrics import build_metrics
 from bayesian_optimiser import run_bayesian_optimization
+from workload_classifier import classify_workload
+from workload_strategy import map_workload_to_mode
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -43,6 +45,12 @@ prompt = st.text_area(
     "Enter Prompt",
     "Explain GPUs simply."
 )
+
+# Workload intelligence
+workload = classify_workload(prompt)
+detected_mode = map_workload_to_mode(workload)
+st.info(f"Workload Type: {workload}")
+st.info(f"Optimization Strategy: {detected_mode}")
 
 col_btn1, col_btn2 = st.columns(2)
 run_button = col_btn1.button("Run Inference")
