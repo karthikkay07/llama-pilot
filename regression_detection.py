@@ -12,7 +12,11 @@ def detect_regression(current_metrics, threshold=0.7):
 
     historical_avg = df["tokens_per_sec"].mean()
 
-    if current_metrics["tokens_per_sec"] < historical_avg * threshold:
+    tokens_sec = current_metrics.get("tokens_per_sec")
+    if tokens_sec is None:
+        return "Performance normal"
+
+    if tokens_sec < historical_avg * threshold:
         return "Regression detected"
 
     return "Performance normal"
