@@ -1,7 +1,3 @@
-from hardware_detector import detect_hardware
-from hardware_selector import select_hardware
-
-
 def explain_decision(workload, telemetry, hw, hardware_choice):
     """
     Produces human-readable explanation for "Why this config?" panel.

@@ -1,7 +1,7 @@
 import os
 import pandas as pd
 import streamlit as st
-from runner import run_inference, run_inference_stream
+from runner import run_inference_stream
 from profiler import get_system_info
 from system_monitor import get_cpu_metrics, get_ram_metrics, get_gpu_metrics
 from telemetry import collect_telemetry
@@ -13,11 +13,10 @@ from workload_classifier import classify_workload
 from workload_strategy import map_workload_to_mode
 from reasoning import generate_reasoning
 from hardware_detector import detect_hardware
-from hardware_selector import select_hardware, compute_gpu_score, compute_cpu_score
+from hardware_selector import select_hardware
 from backend_router import route_backend
 from decision_trail import log_decision_trail
 from prompt_config import get_prompt, set_prompt_for_run
-from goal_manager import get_goal_mode, get_weights_for_goal
 from reasoning_engine import explain_decision
 from autonomy_controller import should_reoptimize
 from recovery_manager import suggest_recovery, classify_failure
@@ -270,7 +269,7 @@ if bayesian_button:
         )
 
     execution_logs.append("Best config selected")
-    execution_logs.append(f"Inference executed")
+    execution_logs.append("Inference executed")
 
     st.subheader("Bayesian Optimization Results")
     st.success(f"Best Score: {best_score:.2f}")

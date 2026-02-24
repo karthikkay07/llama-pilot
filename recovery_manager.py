@@ -5,7 +5,6 @@ def suggest_recovery(failure_type, current_config, telemetry=None):
     Returns: {"action": "cpu_fallback"|"reduce_batch"|"safer_config"|None, "message": str, "config_overrides": dict}
     """
     telemetry = telemetry or {}
-    overrides = {}
 
     if failure_type == "gpu_oom":
         return {
