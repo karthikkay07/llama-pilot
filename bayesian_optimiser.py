@@ -6,6 +6,7 @@ from strategy import get_weights
 from workload_classifier import classify_workload
 from workload_strategy import map_workload_to_mode
 from prompt_config import get_prompt
+from goal_manager import get_weights_for_goal
 
 MODEL_PATH = r"C:\Users\karth\llama.cpp\models\tinyllama-1.1b-chat-v1.0.Q8_0.gguf"
 MODE = map_workload_to_mode(classify_workload(get_prompt()))
@@ -38,10 +39,10 @@ def objective(trial):
 
     return score
 
-def run_bayesian_optimization(n_trials=15, prompt=None, model_path=None, mode=None):
+def run_bayesian_optimization(n_trials=15, prompt=None, model_path=None, mode=None, goal_spec=None):
     """
     Run Bayesian optimization and return best config.
-    Can be called from Streamlit or standalone.
+    If goal_spec is provided, weights shift by goal (minimize_latency, maximize_throughput, etc.).
     """
     if prompt is None:
         prompt = get_prompt()
@@ -51,7 +52,9 @@ def run_bayesian_optimization(n_trials=15, prompt=None, model_path=None, mode=No
         workload = classify_workload(prompt)
         mode = map_workload_to_mode(workload)
         print(f"Workload: {workload} -> mode: {mode}")
-    
+
+    use_goal = goal_spec is not None and (goal_spec.get("goal") or goal_spec.get("priority"))
+
     def objective_with_context(trial):
         threads = trial.suggest_int("threads", 1, 12)
         batch = trial.suggest_int("batch", 8, 128, step=8)
@@ -71,7 +74,7 @@ def run_bayesian_optimization(n_trials=15, prompt=None, model_path=None, mode=No
             "ram_used_percent": telemetry["ram_used_percent"]
         }
 
-        weights = get_weights(mode)
+        weights = get_weights_for_goal(goal_spec) if use_goal else get_weights(mode)
         score = compute_score(metrics, weights)
 
         print("Trial:", trial.params, "Score:", score)
