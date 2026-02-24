@@ -1,7 +1,7 @@
 import os
 import pandas as pd
 import streamlit as st
-from runner import run_inference, run_inference_stream
+from runner import run_inference_stream
 from profiler import get_system_info
 from system_monitor import get_cpu_metrics, get_ram_metrics, get_gpu_metrics
 from telemetry import collect_telemetry
@@ -13,10 +13,14 @@ from workload_classifier import classify_workload
 from workload_strategy import map_workload_to_mode
 from reasoning import generate_reasoning
 from hardware_detector import detect_hardware
-from hardware_selector import select_hardware, compute_gpu_score, compute_cpu_score
+from hardware_selector import select_hardware
 from backend_router import route_backend
 from decision_trail import log_decision_trail
 from prompt_config import get_prompt, set_prompt_for_run
+from reasoning_engine import explain_decision
+from autonomy_controller import should_reoptimize
+from recovery_manager import suggest_recovery, classify_failure
+from predictor import get_predictor
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -40,6 +44,10 @@ threads = st.sidebar.slider("Threads", 1, 12, 10)
 batch = st.sidebar.slider("Batch Size", 8, 512, 32)
 n_trials = st.sidebar.slider("Bayesian Trials", 5, 30, 15)
 auto_optimize = st.sidebar.checkbox("Enable Auto-Optimization")
+goal_spec = {
+    "goal": st.sidebar.selectbox("Goal", ["balanced", "minimize_latency", "maximize_throughput", "minimize_ram"]),
+    "priority": st.sidebar.selectbox("Priority", ["medium", "high", "low"]),
+}
 
 # ---------------- MODEL PATH ----------------
 MODEL_PATHS = {
@@ -77,6 +85,14 @@ st.write("Reason:", reason)
 if gpu_score is not None:
     st.caption(f"GPU score: {gpu_score:.2f}, CPU score: {cpu_score:.2f}")
 
+st.subheader("Why this config?")
+why_text = explain_decision(workload, telemetry, hw, hardware_choice)
+st.text_area("Decision reasoning", why_text, height=120, disabled=True, key="why_config")
+
+reopt, reopt_msg = should_reoptimize(telemetry, hw, None)
+if reopt and reopt_msg:
+    st.warning(reopt_msg)
+
 col_btn1, col_btn2 = st.columns(2)
 run_button = col_btn1.button("Run Inference")
 bayesian_button = col_btn2.button("Run Bayesian Optimiser")
@@ -106,6 +122,13 @@ p1.metric("CPU Load", f"{telemetry['cpu_percent']}%")
 p2.metric("RAM Pressure", f"{telemetry['ram_used_percent']}%")
 p3.metric("Safety Status", safety_status)
 
+pred = get_predictor().predict(threads, batch)
+if pred.get("expected_latency") is not None or pred.get("expected_throughput") is not None:
+    st.caption("Predicted (current config): latency ~{} s, throughput ~{} t/s".format(
+        f"{pred['expected_latency']:.1f}" if pred.get("expected_latency") is not None else "-",
+        f"{pred['expected_throughput']:.1f}" if pred.get("expected_throughput") is not None else "-",
+    ))
+
 current_cfg = {"threads": threads, "batch": batch, "model_path": model_path}
 adjusted = adjust_for_system_pressure(current_cfg, telemetry)
 if adjusted["threads"] != threads or adjusted["batch"] != batch:
@@ -128,6 +151,23 @@ if os.path.exists(LOG_FILE):
         if cols:
             st.dataframe(df[cols])
 
+        st.subheader("Comparison: CPU vs GPU")
+        has_backend = "backend" in df.columns
+        cpu_df = df[df["backend"] == "cpu"] if has_backend else df
+        gpu_df = df[df["backend"] == "gpu"] if has_backend else pd.DataFrame()
+        cpu_tps = cpu_df["tokens_per_sec"].mean() if "tokens_per_sec" in cpu_df.columns and not cpu_df.empty else None
+        cpu_lat = cpu_df["latency_sec"].mean() if "latency_sec" in cpu_df.columns and not cpu_df.empty else None
+        gpu_tps = gpu_df["tokens_per_sec"].mean() if not gpu_df.empty and "tokens_per_sec" in gpu_df.columns else None
+        gpu_lat = gpu_df["latency_sec"].mean() if not gpu_df.empty and "latency_sec" in gpu_df.columns else None
+        comp_df = pd.DataFrame({
+            "Metric": ["Tokens/sec", "Latency (sec)"],
+            "CPU": [f"{cpu_tps:.1f}" if cpu_tps is not None else "-", f"{cpu_lat:.2f}" if cpu_lat is not None else "-"],
+            "GPU": [f"{gpu_tps:.1f}" if gpu_tps is not None else "N/A", f"{gpu_lat:.2f}" if gpu_lat is not None else "N/A"],
+        })
+        st.dataframe(comp_df, use_container_width=True)
+        if not has_backend:
+            st.caption("GPU column: N/A (no historical GPU runs logged yet).")
+
 # ---------------- EXECUTION ----------------
 if run_button:
     execution_logs = []
@@ -144,7 +184,8 @@ if run_button:
                 n_trials=n_trials,
                 prompt=prompt,
                 model_path=model_path,
-                mode=detected_mode
+                mode=detected_mode,
+                goal_spec=goal_spec,
             )
         run_threads = best_params["threads"]
         run_batch = best_params["batch"]
@@ -154,16 +195,31 @@ if run_button:
 
     execution_logs.append("Inference executed")
 
+    inference_error = None
     with st.spinner("Running inference..."):
-        latency, tokens_sec, ttft, output_text = run_inference_stream(
-            prompt,
-            run_threads,
-            run_batch,
-            model_path=model_path
-        )
-        system_info = get_system_info()
-        telemetry = collect_telemetry()
-        run_metrics = build_metrics(latency, tokens_sec, ttft, telemetry)
+        try:
+            latency, tokens_sec, ttft, output_text = run_inference_stream(
+                prompt,
+                run_threads,
+                run_batch,
+                model_path=model_path
+            )
+            system_info = get_system_info()
+            telemetry = collect_telemetry()
+            run_metrics = build_metrics(latency, tokens_sec, ttft, telemetry)
+        except Exception as e:
+            inference_error = str(e)
+            failure_type = classify_failure(inference_error, telemetry)
+            recovery = suggest_recovery(failure_type, {"threads": run_threads, "batch": run_batch}, telemetry)
+            st.error(recovery["message"])
+            if recovery.get("backend") == "cpu":
+                st.info("Retry with CPU backend or reduce batch size.")
+            run_metrics = None
+            output_text = ""
+            telemetry = collect_telemetry()
+
+    if inference_error:
+        st.stop()
 
     reasoning = generate_reasoning(workload, detected_mode, telemetry)
 
@@ -208,11 +264,12 @@ if bayesian_button:
             n_trials=n_trials,
             prompt=prompt,
             model_path=model_path,
-            mode=mode
+            mode=mode,
+            goal_spec=goal_spec,
         )
 
     execution_logs.append("Best config selected")
-    execution_logs.append(f"Inference executed")
+    execution_logs.append("Inference executed")
 
     st.subheader("Bayesian Optimization Results")
     st.success(f"Best Score: {best_score:.2f}")
