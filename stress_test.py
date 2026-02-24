@@ -2,15 +2,12 @@ from runner import run_inference
 from telemetry import collect_telemetry
 from degradation_detection import detect_degradation
 from stability_check import check_stability
+from prompt_config import get_prompts_list
 import json
 import csv
 import os
 
-PROMPTS = [
-    "Explain GPUs simply.",
-    "Explain neural networks in detail.",
-    "Write a long essay about AI systems.",
-]
+PROMPTS = get_prompts_list()
 
 THREADS = 10
 BATCH = 32

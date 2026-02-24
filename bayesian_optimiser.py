@@ -5,10 +5,10 @@ from objective_function import compute_score
 from strategy import get_weights
 from workload_classifier import classify_workload
 from workload_strategy import map_workload_to_mode
+from prompt_config import get_prompt
 
 MODEL_PATH = r"C:\Users\karth\llama.cpp\models\tinyllama-1.1b-chat-v1.0.Q8_0.gguf"
-PROMPT = "Explain GPUs simply."
-MODE = map_workload_to_mode(classify_workload(PROMPT))
+MODE = map_workload_to_mode(classify_workload(get_prompt()))
 
 def objective(trial):
 
@@ -16,7 +16,7 @@ def objective(trial):
     batch = trial.suggest_int("batch", 8, 128, step=8)
 
     latency, tokens_sec, ttft = run_inference(
-        PROMPT,
+        get_prompt(),
         threads,
         batch,
         model_path=MODEL_PATH
@@ -44,7 +44,7 @@ def run_bayesian_optimization(n_trials=15, prompt=None, model_path=None, mode=No
     Can be called from Streamlit or standalone.
     """
     if prompt is None:
-        prompt = PROMPT
+        prompt = get_prompt()
     if model_path is None:
         model_path = MODEL_PATH
     if mode is None:
@@ -86,6 +86,6 @@ def run_bayesian_optimization(n_trials=15, prompt=None, model_path=None, mode=No
     
     return study.best_params, study.best_value
 
-# Standalone execution
+# Standalone execution (uses PROMPT env or default from prompt_config)
 if __name__ == "__main__":
-    run_bayesian_optimization()
+    run_bayesian_optimization(prompt=get_prompt())

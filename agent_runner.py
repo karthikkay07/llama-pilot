@@ -1,8 +1,7 @@
 from runner import run_inference
 from profiler import get_system_info
 from agent import recommend_config
-
-PROMPT = "Explain GPUs simply."
+from prompt_config import get_prompt
 
 current_config = {
     "threads": 10,
@@ -13,7 +12,7 @@ current_config = {
 
 # Run inference
 latency, tokens_sec, _ = run_inference(
-    PROMPT,
+    get_prompt(),
     current_config["threads"],
     current_config["batch"],
     model_path=current_config["model_path"]

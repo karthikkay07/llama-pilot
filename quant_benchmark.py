@@ -1,7 +1,7 @@
 from runner import run_inference
 from logger import log_run
+from prompt_config import get_prompt
 
-PROMPT = "Explain GPUs simply."
 THREADS = 10
 BATCH = 32
 
@@ -11,7 +11,7 @@ MODELS = {
 }
 
 for name, path in MODELS.items():
-    latency, tokens_sec, _ = run_inference(PROMPT, THREADS, BATCH, model_path=path)
+    latency, tokens_sec, _ = run_inference(get_prompt(), THREADS, BATCH, model_path=path)
 
     print(name, latency, tokens_sec)
 

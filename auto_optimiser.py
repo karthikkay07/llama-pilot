@@ -7,10 +7,10 @@ from telemetry import collect_telemetry
 from adaptive_controller import adjust_for_system_pressure
 from safety_guard import check_system_safety
 from meta_learner import MetaLearner
+from prompt_config import get_prompt
 import copy
 import psutil
 
-PROMPT = "Explain GPUs simply."
 MODE = "balanced"
 
 baseline_config = {
@@ -25,7 +25,7 @@ MAX_ITERATIONS = 5
 
 def evaluate(cfg):
     latency, tokens_sec, _ttft = run_inference(
-        PROMPT,
+        get_prompt(),
         cfg["threads"],
         cfg["batch"],
         model_path=cfg["model_path"]

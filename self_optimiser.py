@@ -2,8 +2,7 @@ from runner import run_inference
 from agent import recommend_config
 from regression_detection import detect_regression
 from history_analyzer import get_best_historical_config
-
-PROMPT = "Explain GPUs simply."
+from prompt_config import get_prompt
 
 config = {
     "threads": 10,
@@ -26,7 +25,7 @@ def evaluate(prompt, cfg):
     }
 
 print("\nINITIAL RUN")
-baseline = evaluate(PROMPT, config)
+baseline = evaluate(get_prompt(), config)
 print("Baseline:", baseline)
 
 status = detect_regression(baseline)
@@ -47,7 +46,7 @@ recommended = recommend_config(metrics, mode="balanced")
 print("Recommended:", recommended)
 
 print("\nRE-RUN WITH NEW CONFIG")
-new_result = evaluate(PROMPT, recommended)
+new_result = evaluate(get_prompt(), recommended)
 print("New Result:", new_result)
 
 # ---------------- COMPARISON ----------------

@@ -1,14 +1,13 @@
 from runner import run_inference
+from prompt_config import get_prompt
 import pandas as pd
-
-PROMPT = "Explain GPUs simply."
 
 THREAD_COUNTS = [2, 4, 6, 8, 10, 12]
 
 results = []
 
 for t in THREAD_COUNTS:
-    latency, tokens_sec, _ = run_inference(PROMPT, t, 32)
+    latency, tokens_sec, _ = run_inference(get_prompt(), t, 32)
 
     results.append({
         "threads": t,

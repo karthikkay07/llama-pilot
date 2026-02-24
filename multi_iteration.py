@@ -1,6 +1,5 @@
 from runner import run_inference
-
-PROMPT = "Explain GPUs simply."
+from prompt_config import get_prompt
 
 baseline_config = {
     "threads": 10,
@@ -11,7 +10,7 @@ baseline_config = {
 
 def evaluate(cfg):
     latency, tokens_sec, _ = run_inference(
-        PROMPT,
+        get_prompt(),
         cfg["threads"],
         cfg["batch"],
         model_path=cfg["model_path"]

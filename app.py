@@ -16,6 +16,7 @@ from hardware_detector import detect_hardware
 from hardware_selector import select_hardware, compute_gpu_score, compute_cpu_score
 from backend_router import route_backend
 from decision_trail import log_decision_trail
+from prompt_config import get_prompt, set_prompt_for_run
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -50,9 +51,14 @@ model_path = MODEL_PATHS[model_choice]
 
 # ---------------- MAIN PANEL ----------------
 prompt = st.text_area(
-    "Enter Prompt",
-    "Explain GPUs simply."
+    "Prompt to test (enter any text)",
+    value="",
+    placeholder="e.g. Explain GPUs simply., or write your own question...",
+    height=100,
 )
+if not (prompt or "").strip():
+    prompt = get_prompt()
+set_prompt_for_run(prompt)
 
 workload = classify_workload(prompt)
 detected_mode = map_workload_to_mode(workload)
