@@ -1,14 +1,34 @@
-# Demo-friendly thresholds: visible reactions without needing extreme load
-LATENCY_SPIKE_SEC = 5.0   # reduce batch when latency exceeds this (demos show this often)
-CPU_PRESSURE_PCT = 80    # back off threads above this
-RAM_PRESSURE_PCT = 80    # shrink batch above this
-GPU_IDLE_PCT = 45        # consider GPU "idle" below this; increase batch when healthy
-HEALTHY_CPU_PCT = 75     # must be below this to allow batch increase
-HEALTHY_RAM_PCT = 75     # must be below this to allow batch increase
+from load_monitor import analyze_load
+from switch_policy import decide_switch
+from cooldown_manager import can_switch, record_switch
+
+# Demo-friendly thresholds for adjust_for_system_pressure
+LATENCY_SPIKE_SEC = 5.0
+CPU_PRESSURE_PCT = 80
+RAM_PRESSURE_PCT = 80
+GPU_IDLE_PCT = 45
+HEALTHY_CPU_PCT = 75
+HEALTHY_RAM_PCT = 75
+
+
+def get_adaptive_backend(current_backend, telemetry, workload):
+    """
+    Agent loop: analyze load, decide switch, apply cooldown.
+    Returns (effective_backend, reason).
+    """
+    load = analyze_load(telemetry)
+    new_backend, reason = decide_switch(current_backend, load, workload)
+
+    if new_backend != current_backend:
+        if can_switch():
+            record_switch()
+            return new_backend, reason
+        return current_backend, "{} (cooldown active)".format(reason)
+
+    return current_backend, reason
 
 
 def adjust_for_system_pressure(config, telemetry, metrics=None):
-
     new_config = config.copy()
 
     # Latency spike: reduce batch so demos show "real infra" behaviour clearly.
@@ -26,8 +46,8 @@ def adjust_for_system_pressure(config, telemetry, metrics=None):
         new_config["batch"] = max(8, new_config["batch"] // 2)
 
     # GPU idle: increase batch when GPU under-utilised and system healthy (demo-friendly).
-    gpu = telemetry.get("gpu")
-    gpu_util = gpu.get("gpu_util_percent") if gpu else None
+    gpu = telemetry.get("gpu") or {}
+    gpu_util = gpu.get("gpu_util_percent")
     if (
         gpu_util is not None
         and gpu_util < GPU_IDLE_PCT
