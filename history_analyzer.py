@@ -1,22 +1,17 @@
 import pandas as pd
-import os
-
-LOG_FILE = "logs/benchmark_history.csv"
+from logger import read_history_csv
 
 def get_best_historical_config():
-
-    if not os.path.exists(LOG_FILE):
+    df = read_history_csv()
+    if df.empty or "tokens_per_sec" not in df.columns:
         return None
-
-    df = pd.read_csv(LOG_FILE)
-
-    if df.empty:
+    tps = pd.to_numeric(df["tokens_per_sec"], errors="coerce")
+    if tps.isna().all():
         return None
-
-    best = df.loc[df["tokens_per_sec"].idxmax()]
+    best = df.loc[tps.idxmax()]
 
     return {
         "threads": int(best["threads"]),
         "batch": int(best["batch"]),
-        "model": best["model"]
+        "model": best.get("model", "Q4_K_M"),
     }
