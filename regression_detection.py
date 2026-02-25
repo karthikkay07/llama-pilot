@@ -1,16 +1,14 @@
 import pandas as pd
-import os
-
-LOG_FILE = "logs/benchmark_history.csv"
+from logger import read_history_csv
 
 def detect_regression(current_metrics, threshold=0.7):
-
-    if not os.path.exists(LOG_FILE):
+    df = read_history_csv()
+    if df.empty or "tokens_per_sec" not in df.columns:
         return "No history available"
-
-    df = pd.read_csv(LOG_FILE)
-
-    historical_avg = df["tokens_per_sec"].mean()
+    series = pd.to_numeric(df["tokens_per_sec"], errors="coerce").dropna()
+    if series.empty:
+        return "No history available"
+    historical_avg = series.mean()
 
     tokens_sec = current_metrics.get("tokens_per_sec")
     if tokens_sec is None:

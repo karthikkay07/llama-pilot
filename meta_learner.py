@@ -1,8 +1,5 @@
-import pandas as pd
-import os
 from sklearn.ensemble import RandomForestRegressor
-
-LOG_FILE = "logs/benchmark_history.csv"
+from logger import read_history_csv
 
 
 class MetaLearner:
@@ -12,11 +9,7 @@ class MetaLearner:
         self.trained = False
 
     def train(self):
-        if not os.path.exists(LOG_FILE):
-            return
-
-        df = pd.read_csv(LOG_FILE)
-
+        df = read_history_csv()
         if len(df) < 5:
             return
 
