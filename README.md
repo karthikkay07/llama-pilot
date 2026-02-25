@@ -17,7 +17,3 @@ Clone the repository:
 git clone <repo-url>
 cd understanding-gpu
 ```
-
-## License
-
-MIT
