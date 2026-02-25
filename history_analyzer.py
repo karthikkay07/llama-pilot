@@ -1,5 +1,5 @@
 import pandas as pd
-from logger import LOG_FILE, read_history_csv
+from logger import read_history_csv
 
 def get_best_historical_config():
     df = read_history_csv()
