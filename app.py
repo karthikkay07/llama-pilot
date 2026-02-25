@@ -165,6 +165,14 @@ reopt, reopt_msg = should_reoptimize(telemetry, hw, None)
 if reopt and reopt_msg:
     st.warning(reopt_msg)
 
+st.subheader("Why this config?")
+why_text = explain_decision(workload, telemetry, hw, hardware_choice)
+st.text_area("Decision reasoning", why_text, height=120, disabled=True, key="why_config")
+
+reopt, reopt_msg = should_reoptimize(telemetry, hw, None)
+if reopt and reopt_msg:
+    st.warning(reopt_msg)
+
 col_btn1, col_btn2 = st.columns(2)
 run_button = col_btn1.button("Run Inference")
 bayesian_button = col_btn2.button("Run Bayesian Optimiser")
