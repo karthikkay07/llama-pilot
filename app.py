@@ -24,7 +24,6 @@ from autonomy_controller import should_reoptimize
 from recovery_manager import suggest_recovery, classify_failure
 from predictor import get_predictor
 from logger import log_run, LOG_FILE, read_history_csv
-from gpu_affinity import estimate_gpu_affinity, gpu_idle_factor, vram_pressure
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
