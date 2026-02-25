@@ -6,7 +6,9 @@ from profiler import get_system_info
 from system_monitor import get_cpu_metrics, get_ram_metrics, get_gpu_metrics
 from telemetry import collect_telemetry
 from safety_guard import check_system_safety
-from adaptive_controller import adjust_for_system_pressure
+from adaptive_controller import adjust_for_system_pressure, get_adaptive_backend
+from load_monitor import analyze_load
+from cooldown_manager import can_switch, cooldown_remaining
 from metrics import build_metrics
 from bayesian_optimiser import run_bayesian_optimization
 from workload_classifier import classify_workload
@@ -80,10 +82,29 @@ log_decision_trail(workload, telemetry, gpu_score, cpu_score, hardware_choice, r
 backend = route_backend(hardware_choice)
 
 st.subheader("Hardware Decision")
-st.success(f"Selected: {hardware_choice.upper()} (backend: {backend})")
+st.success("Selected: {} (backend: {})".format(hardware_choice.upper(), backend))
 st.write("Reason:", reason)
 if gpu_score is not None:
-    st.caption(f"GPU score: {gpu_score:.2f}, CPU score: {cpu_score:.2f}")
+    st.caption("GPU score: {:.2f}, CPU score: {:.2f}".format(gpu_score, cpu_score))
+
+# Live Hardware Adaptation: switch policy + cooldown
+adaptive_backend, adaptive_reason = get_adaptive_backend(hardware_choice, telemetry, workload)
+load = analyze_load(telemetry)
+
+st.subheader("Live Hardware Adaptation")
+st.write("**Current Backend:**", adaptive_backend.upper())
+st.write("**Reason:**", adaptive_reason)
+st.caption("Decision factors: CPU saturation, GPU utilisation, VRAM pressure, workload type, cooldown timer.")
+with st.expander("Decision factors (advanced)"):
+    st.write("- CPU saturation: {} (high = {}%)".format(load["cpu_high"], telemetry["cpu_percent"]))
+    gpu_util = (telemetry.get("gpu") or {}).get("gpu_util_percent")
+    st.write("- GPU utilisation: {} (high = {}%)".format(load["gpu_high"], gpu_util if gpu_util is not None else "N/A"))
+    st.write("- VRAM pressure: {}".format(load["vram_high"]))
+    st.write("- Workload type:", workload)
+    if can_switch():
+        st.write("- Cooldown: can switch")
+    else:
+        st.write("- Cooldown: {:.0f}s remaining".format(cooldown_remaining()))
 
 st.subheader("Why this config?")
 why_text = explain_decision(workload, telemetry, hw, hardware_choice)
