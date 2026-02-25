@@ -6,7 +6,9 @@ from profiler import get_system_info
 from system_monitor import get_cpu_metrics, get_ram_metrics, get_gpu_metrics
 from telemetry import collect_telemetry
 from safety_guard import check_system_safety
-from adaptive_controller import adjust_for_system_pressure
+from adaptive_controller import adjust_for_system_pressure, get_adaptive_backend
+from load_monitor import analyze_load
+from cooldown_manager import can_switch, cooldown_remaining
 from metrics import build_metrics
 from bayesian_optimiser import run_bayesian_optimization
 from workload_classifier import classify_workload
@@ -22,7 +24,6 @@ from autonomy_controller import should_reoptimize
 from recovery_manager import suggest_recovery, classify_failure
 from predictor import get_predictor
 from logger import log_run, LOG_FILE, read_history_csv
-from gpu_affinity import estimate_gpu_affinity, gpu_idle_factor, vram_pressure
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -108,62 +109,29 @@ log_decision_trail(workload, telemetry, gpu_score, cpu_score, hardware_choice, r
 backend = route_backend(hardware_choice)
 
 st.subheader("Hardware Decision")
-st.success("Selected: **{}** (backend: {})".format(hardware_choice.upper(), backend))
-st.write("**Reason:**", reason)
+st.success("Selected: {} (backend: {})".format(hardware_choice.upper(), backend))
+st.write("Reason:", reason)
 if gpu_score is not None:
-    st.caption("GPU score: {:.2f}  |  CPU score: {:.2f}".format(gpu_score, cpu_score))
+    st.caption("GPU score: {:.2f}, CPU score: {:.2f}".format(gpu_score, cpu_score))
 
-st.subheader("Why GPU vs CPU? (Feature importance)")
-st.caption("Research-level explainability: how the decision is computed from workload and telemetry.")
-cpu_idle = max(0, 1 - telemetry.get("cpu_percent", 0) / 100)
-cpu_bias = 0.8 if workload == "latency_sensitive" else 0.4
-cpu_score_expl = 0.6 * cpu_idle + 0.4 * cpu_bias
+# Live Hardware Adaptation: switch policy + cooldown
+adaptive_backend, adaptive_reason = get_adaptive_backend(hardware_choice, telemetry, workload)
+load = analyze_load(telemetry)
 
-if hw.get("gpu_available"):
-    affinity = estimate_gpu_affinity(workload)
-    idle_factor = gpu_idle_factor(hw.get("gpu_util"))
-    vram_p = vram_pressure(hw.get("vram_used") or 0, hw.get("vram_total") or 1)
-    gpu_score_expl = max(0, min(1, 0.5 * affinity + 0.3 * idle_factor - 0.2 * vram_p))
-else:
-    affinity = None
-    idle_factor = None
-    vram_p = None
-    gpu_score_expl = None
-
-# All string values so Streamlit/Arrow can serialize the table
-def _sv(x):
-    return "-" if x is None else str(round(x, 2)) if isinstance(x, (int, float)) else str(x)
-
-explain_rows = [
-    {"Feature": "CPU idle", "Weight": "0.6", "CPU value": _sv(cpu_idle), "GPU value": "-"},
-    {"Feature": "Latency bias", "Weight": "0.4", "CPU value": _sv(cpu_bias), "GPU value": "-"},
-    {"Feature": "GPU affinity", "Weight": "0.5", "CPU value": "-", "GPU value": _sv(affinity)},
-    {"Feature": "GPU idle factor", "Weight": "0.3", "CPU value": "-", "GPU value": _sv(idle_factor)},
-    {"Feature": "VRAM pressure", "Weight": "-0.2", "CPU value": "-", "GPU value": _sv(vram_p)},
-]
-st.dataframe(pd.DataFrame(explain_rows), use_container_width=True, height=220)
-if gpu_score_expl is not None:
-    winner = "GPU" if gpu_score_expl > cpu_score_expl else "CPU"
-    st.success("**Decision:** {} chosen (CPU = {:.2f}, GPU = {:.2f}). {}".format(
-        winner, cpu_score_expl, gpu_score_expl, reason))
-else:
-    st.success("**Decision:** CPU selected (score = {:.2f}). No GPU available.".format(cpu_score_expl))
-
-st.subheader("Why this config?")
-why_text = explain_decision(workload, telemetry, hw, hardware_choice)
-st.text_area("Decision reasoning", why_text, height=120, disabled=True, key="why_config")
-
-reopt, reopt_msg = should_reoptimize(telemetry, hw, None)
-if reopt and reopt_msg:
-    st.warning(reopt_msg)
-
-st.subheader("Why this config?")
-why_text = explain_decision(workload, telemetry, hw, hardware_choice)
-st.text_area("Decision reasoning", why_text, height=120, disabled=True, key="why_config")
-
-reopt, reopt_msg = should_reoptimize(telemetry, hw, None)
-if reopt and reopt_msg:
-    st.warning(reopt_msg)
+st.subheader("Live Hardware Adaptation")
+st.write("**Current Backend:**", adaptive_backend.upper())
+st.write("**Reason:**", adaptive_reason)
+st.caption("Decision factors: CPU saturation, GPU utilisation, VRAM pressure, workload type, cooldown timer.")
+with st.expander("Decision factors (advanced)"):
+    st.write("- CPU saturation: {} (high = {}%)".format(load["cpu_high"], telemetry["cpu_percent"]))
+    gpu_util = (telemetry.get("gpu") or {}).get("gpu_util_percent")
+    st.write("- GPU utilisation: {} (high = {}%)".format(load["gpu_high"], gpu_util if gpu_util is not None else "N/A"))
+    st.write("- VRAM pressure: {}".format(load["vram_high"]))
+    st.write("- Workload type:", workload)
+    if can_switch():
+        st.write("- Cooldown: can switch")
+    else:
+        st.write("- Cooldown: {:.0f}s remaining".format(cooldown_remaining()))
 
 st.subheader("Why this config?")
 why_text = explain_decision(workload, telemetry, hw, hardware_choice)
