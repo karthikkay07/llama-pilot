@@ -24,6 +24,7 @@ from autonomy_controller import should_reoptimize
 from recovery_manager import suggest_recovery, classify_failure
 from predictor import get_predictor
 from logger import log_run, LOG_FILE, read_history_csv
+from inference_cache import get_inference_cache
 
 # ---------------- UI CONFIG ----------------
 st.set_page_config(page_title="LLM Optimizer Dashboard", layout="wide")
@@ -56,6 +57,11 @@ scenario = st.sidebar.selectbox(
     "Scenario Simulation Mode",
     ["Normal", "Simulate Production Load", "Simulate GPU Contention", "Simulate Low RAM"],
     help="For demos: simulate high load, GPU contention, or low RAM to see adaptive behaviour.",
+)
+use_inference_cache = st.sidebar.checkbox(
+    "Use inference cache",
+    value=True,
+    help="Repeated runs with the same prompt and config return instantly from cache (faster; unique to this app).",
 )
 
 
@@ -280,27 +286,44 @@ if run_button:
     execution_logs.append("Inference executed")
 
     inference_error = None
-    with st.spinner("Running inference..."):
-        try:
-            latency, tokens_sec, ttft, output_text = run_inference_stream(
-                prompt,
-                run_threads,
-                run_batch,
-                model_path=model_path
-            )
-            system_info = get_system_info()
-            telemetry = collect_telemetry()
-            run_metrics = build_metrics(latency, tokens_sec, ttft, telemetry)
-        except Exception as e:
-            inference_error = str(e)
-            failure_type = classify_failure(inference_error, telemetry)
-            recovery = suggest_recovery(failure_type, {"threads": run_threads, "batch": run_batch}, telemetry)
-            st.error(recovery["message"])
-            if recovery.get("backend") == "cpu":
-                st.info("Retry with CPU backend or reduce batch size.")
-            run_metrics = None
-            output_text = ""
-            telemetry = collect_telemetry()
+    cache = get_inference_cache()
+    cached = (
+        use_inference_cache
+        and cache.get(prompt, run_threads, run_batch, model_path)
+    )
+    if cached:
+        latency, tokens_sec, ttft, output_text, run_metrics, telemetry = cached
+        execution_logs.append("Served from cache (instant)")
+        system_info = get_system_info()
+    else:
+        with st.spinner("Running inference..."):
+            try:
+                latency, tokens_sec, ttft, output_text = run_inference_stream(
+                    prompt,
+                    run_threads,
+                    run_batch,
+                    model_path=model_path
+                )
+                system_info = get_system_info()
+                telemetry = collect_telemetry()
+                run_metrics = build_metrics(latency, tokens_sec, ttft, telemetry)
+                if use_inference_cache:
+                    cache.set(
+                        prompt, run_threads, run_batch, model_path,
+                        latency, tokens_sec, ttft, output_text,
+                        run_metrics, telemetry,
+                    )
+            except Exception as e:
+                inference_error = str(e)
+                telemetry = collect_telemetry()
+                failure_type = classify_failure(inference_error, telemetry)
+                recovery = suggest_recovery(failure_type, {"threads": run_threads, "batch": run_batch}, telemetry)
+                st.error(recovery["message"])
+                if recovery.get("backend") == "cpu":
+                    st.info("Retry with CPU backend or reduce batch size.")
+                run_metrics = None
+                output_text = ""
+                telemetry = collect_telemetry()
 
     if inference_error:
         st.stop()
@@ -325,6 +348,8 @@ if run_button:
         st.write("-", reason)
 
     st.subheader("Performance Metrics")
+    if cached:
+        st.success("Served from cache — same prompt + config returned instantly (no model run).")
     col1, col2, col3, col4, col5 = st.columns(5)
     col1.metric("Latency (sec)", run_metrics["latency_sec"])
     col2.metric("Tokens/sec", run_metrics["tokens_per_sec"])
