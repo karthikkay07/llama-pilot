@@ -1,38 +1,34 @@
-# Byte-compiled / optimized / DLL files
+# Python
 __pycache__/
 *.py[cod]
-*$py.class
+*.egg-info/
+build/
+dist/
 
-# Virtual environments
+# Environments
+.venv/
 venv/
 env/
-.env/
+.env
 
-# IDE / Editor
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# llamapilot runtime data and local config
+.llamapilot/
+.ci-data/
+llamapilot.toml
+stress_report.*
+*.gguf
+
+# Editors / OS
 .vscode/
 .idea/
 *.swp
-*.swo
-*~
-
-# OS files
-Thumbs.db
-Desktop.ini
 .DS_Store
-
-# Jupyter Notebook checkpoints
-.ipynb_checkpoints/
-
-# Build / Distribution
-build/
-dist/
-*.egg-info/
-
-# CUDA compiled
-*.o
-*.cubin
-*.ptx
-*.fatbin
-
-# Logs
-*.log
+Thumbs.db

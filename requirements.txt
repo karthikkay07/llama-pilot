@@ -1,7 +1,0 @@
-pandas
-psutil
-matplotlib
-pytest
-ruff
-optuna
-scikit-learn
