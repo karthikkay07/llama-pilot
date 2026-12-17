@@ -1,148 +1,188 @@
-## Understanding GPU – LLM Performance Optimizer
+<div align="center">
 
-This project is a **GPU‑aware LLM performance lab** built around `llama.cpp` and Streamlit.  
-It lets you **see, optimise, and explain** how different configurations (CPU vs GPU, threads, batch size, quantisation) affect:
+# 🦙 llamapilot
 
-- Latency, tokens/sec, TTFT, decode speed
-- CPU / RAM / GPU utilisation and “system pressure”
-- Hardware routing (CPU vs GPU) and auto‑optimization decisions
+**A telemetry-aware autopilot for local LLM inference on [llama.cpp](https://github.com/ggml-org/llama.cpp).**
 
-It is designed for **demos, teaching, and experimentation** rather than production serving.
+llamapilot watches your CPU, RAM and GPU, routes each workload to the right backend,
+and searches for the fastest `threads × batch` setup. It explains every decision it makes.
 
----
+[![CI](https://github.com/karthikkay07/llamapilot/actions/workflows/ci.yml/badge.svg)](https://github.com/karthikkay07/llamapilot/actions/workflows/ci.yml)
+[![Python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-blue)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Code style: ruff](https://img.shields.io/badge/code%20style-ruff-000000.svg)](https://github.com/astral-sh/ruff)
 
-## 1. Prerequisites
-
-- Python 3.10+
-- `llama.cpp` built on your machine
-- At least one `gguf` model file, e.g. TinyLlama quantised variants
-- `nvidia-smi` available if you want GPU telemetry
-
-Install Python dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-By default the app expects TinyLlama models at:
-
-- `C:\Users\karth\llama.cpp\models\tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf`
-- `C:\Users\karth\llama.cpp\models\tinyllama-1.1b-chat-v1.0.Q8_0.gguf`
-
-Update `MODEL_PATHS` in `app.py` if your paths differ.
+</div>
 
 ---
 
-## 2. Running the Streamlit dashboard
+## Why
 
-From the repo root:
+The speed of a local LLM depends on settings most people never tune: thread count,
+batch size, quantisation and whether layers go to the GPU. The best values change
+with the prompt, the model and whatever else the machine is busy with.
 
-```bash
-streamlit run app.py
-```
+llamapilot treats this as a closed-loop control problem:
 
-In the UI you can:
+| | |
+|---|---|
+| 🧭 **Hardware routing** | Scores CPU vs GPU from workload type, utilisation and VRAM pressure. Switches live, with a cooldown so it doesn't flip-flop. |
+| 🔎 **Two optimisers** | Bayesian search (Optuna TPE) and a telemetry-aware local search that backs off under pressure and skips configs a random-forest meta-learner predicts will be worse. |
+| 🎯 **Goal-driven objectives** | Score = throughput − latency − memory, with weights from the workload (short prompt → latency, long → throughput) or an explicit goal and priority. |
+| 🛡️ **Safety & recovery** | Stops the search on CPU saturation or critical RAM. Classifies failures (GPU OOM, timeout, RAM) and proposes a fallback config. |
+| 🧠 **Explainable** | Every routing decision lands in a JSONL audit trail, and the dashboard answers *"why this config?"* in plain language. |
+| 📈 **Benchmarks** | Thread, batch and model/quantisation sweeps, plus stress tests that detect throughput degradation and check stability. |
+| 🧪 **Runs without a GPU** | A built-in simulated runner models realistic trade-offs, so you can try everything (CLI, optimisers, dashboard) with no model downloaded. |
 
-- **Select model** (e.g. Q4_K_M vs Q8_0)
-- **Set optimisation mode**: balanced / latency / throughput / memory
-- **Adjust threads and batch size**
-- **Enable Auto‑Optimization** (Bayesian + meta‑learner)
-- **Set goal & priority** (e.g. minimise latency vs maximise throughput)
-- **Type any prompt** (or leave blank to use the default)
-
-Key panels:
-
-- **Hardware Decision & Live Hardware Adaptation**  
-  Shows chosen backend (CPU/GPU), switching decisions under load, and cooldown.
-- **System Telemetry & System Pressure**  
-  CPU, RAM, GPU usage, and safety status.
-- **Adaptive Batch Size Controller**  
-  Suggested threads/batch based on latency and system load.
-- **Performance History & Hardware Saturation Visualiser**  
-  Historical tokens/sec, latency, CPU/GPU saturation, and batch‑vs‑latency scatter.
-- **Agent Reasoning & “Why this config?”**  
-  Human‑readable rationale plus feature‑level explanation (CPU vs GPU scores).
-
----
-
-## 3. Command‑line tools
-
-All commands assume you are in the repo root with `PYTHONPATH=.` set if needed.
-
-### 3.1 Auto optimiser
-
-Runs an offline search over configurations and saves the best one to `best_config.json`:
+## Quick start
 
 ```bash
-python auto_optimiser.py
+pip install "llamapilot[dashboard] @ git+https://github.com/karthikkay07/llamapilot"
 ```
 
-### 3.2 Simple benchmark
-
-Sweep different thread counts on the current prompt:
+Try it with no model or GPU, using the simulator:
 
 ```bash
-python benchmark.py
+llamapilot --help
+llamapilot run --runner simulated
+llamapilot optimize --runner simulated --trials 20
+llamapilot dashboard --runner simulated
 ```
 
-Outputs a small table of threads vs latency / tokens/sec.
-
-### 3.3 Quantisation comparison
-
-Compare quantised models and log results to `logs/benchmark_history.csv`:
+Then point it at real llama.cpp:
 
 ```bash
-python quant_benchmark.py
+export LLAMAPILOT_LLAMA_CLI=~/llama.cpp/build/bin/llama-cli
+llamapilot sysinfo
+llamapilot run -m ~/models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf -t 8 -b 64
+llamapilot optimize -m ~/models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf --goal maximize_throughput
 ```
 
-### 3.4 Stress test & degradation detection
+## Commands
 
-Run a multi‑iteration stress test and write:
+| Command | What it does |
+|---|---|
+| `llamapilot sysinfo` | Host description plus live CPU / RAM / GPU telemetry |
+| `llamapilot run` | One inference with automatic CPU/GPU routing (`--backend auto`); logged to history |
+| `llamapilot recommend` | Runs once, then suggests a better config and explains why |
+| `llamapilot optimize` | `--strategy bayesian` (default) or `local`; saves the best config |
+| `llamapilot bench threads\|batch\|models` | Parameter sweeps; `models` compares every model in your config |
+| `llamapilot stress` | Repeated runs with degradation and stability checks; writes CSV + JSON reports |
+| `llamapilot history` | Logged runs and the best config found so far |
+| `llamapilot dashboard` | The Streamlit control panel |
 
-- `stress_report.csv` – tabular summary  
-- `stress_report.json` – detailed runs and telemetry
+Every command accepts `--json` for machine-readable output, plus `--runner`, `--model`,
+`--prompt`, `--config` and `--data-dir`.
+
+## Configuration
+
+Settings come from defaults, then `llamapilot.toml` (or `$LLAMAPILOT_CONFIG`), then
+`LLAMAPILOT_*` environment variables, then CLI flags. See
+[`llamapilot.example.toml`](llamapilot.example.toml):
+
+```toml
+llama_cli = "~/llama.cpp/build/bin/llama-cli"
+default_model = "q4"
+
+[models]
+q4 = "~/models/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"
+q8 = "~/models/tinyllama-1.1b-chat-v1.0.Q8_0.gguf"
+```
+
+| Env var | Meaning | Default |
+|---|---|---|
+| `LLAMAPILOT_LLAMA_CLI` | Path to `llama-cli` | `llama-cli` on `PATH` |
+| `LLAMAPILOT_MODEL` | Model key or `.gguf` path | first in `[models]` |
+| `LLAMAPILOT_RUNNER` | `llama.cpp` or `simulated` | `llama.cpp` |
+| `LLAMAPILOT_DATA_DIR` | History, decision trail, best config | `./.llamapilot` |
+| `LLAMAPILOT_GPU_LAYERS` | `-ngl` used when routed to GPU | `99` |
+| `LLAMAPILOT_N_PREDICT` / `LLAMAPILOT_TIMEOUT` | Tokens to generate / per-run timeout (s) | `128` / `300` |
+
+## Using it as a library
+
+```python
+from llamapilot import InferenceConfig, SimulatedRunner
+from llamapilot.objectives import weights_for_goal
+from llamapilot.optimizers import bayesian_optimize
+
+runner = SimulatedRunner()  # or LlamaCppRunner(load_settings())
+result = bayesian_optimize(
+    runner,
+    "Explain GPUs simply.",
+    weights_for_goal("maximize_throughput"),
+    InferenceConfig(threads=4, batch=32),
+    n_trials=20,
+    max_threads=16,
+    seed=0,
+)
+print(result.best_config, result.best_metrics)
+```
+
+Any object with `run(prompt, config) -> InferenceResult` works as a runner, so adding
+another backend (an HTTP server, vLLM, Ollama) is one small class.
+
+## How it works
+
+```mermaid
+flowchart LR
+    P[Prompt] --> W[Workload classifier]
+    T[Telemetry<br/>psutil + nvidia-smi] --> H[Hardware selector]
+    W --> H
+    H --> S[Backend switcher<br/>+ cooldown]
+    S --> C[Pressure controller]
+    W --> O[Objective weights]
+    C --> OPT[Optimiser<br/>Bayesian / local search]
+    O --> OPT
+    M[Meta-learner<br/>random forest] -.filters.-> OPT
+    OPT --> R[Runner<br/>llama.cpp / simulated]
+    R --> HIST[(Run history)]
+    HIST --> M
+    H --> TRAIL[(Decision trail)]
+```
+
+More detail in [docs/architecture.md](docs/architecture.md).
+
+## Project layout
+
+```
+src/llamapilot/
+├── cli.py          # `llamapilot` entry point
+├── dashboard.py    # Streamlit UI
+├── config.py       # Settings: TOML + env + flags
+├── runner.py       # LlamaCppRunner, SimulatedRunner, output parsing
+├── telemetry.py    # CPU / RAM / GPU metrics, demo scenarios
+├── objectives.py   # workload classification, weights, scoring
+├── hardware.py     # CPU-vs-GPU scoring, load analysis, switching
+├── controller.py   # pressure-aware tuning, failure recovery
+├── optimizers.py   # local search + Bayesian (Optuna)
+├── predictor.py    # random-forest meta-learner
+├── agent.py        # recommendations, explanations, autonomy triggers
+├── history.py      # run log, decision trail, regression detection
+└── benchmarks.py   # sweeps, stress tests, stability checks
+```
+
+## Development
 
 ```bash
-python stress_test.py
+git clone https://github.com/karthikkay07/llamapilot && cd llamapilot
+python -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev,dashboard]"
+pre-commit install
+pytest --cov        # the whole suite runs offline on the simulated runner
+ruff check . && ruff format --check . && mypy src
 ```
 
----
+See [CONTRIBUTING.md](CONTRIBUTING.md). Ideas and roadmap are tracked in
+[issues](https://github.com/karthikkay07/llamapilot/issues).
 
-## 4. Prompt control
+## Roadmap
 
-The system uses a shared prompt configuration module:
+- [ ] More runners: `llama-server` HTTP API, Ollama, vLLM
+- [ ] AMD (ROCm) and Apple Silicon (Metal) GPU telemetry
+- [ ] Tune `--ctx-size`, `--flash-attn` and partial `-ngl` offload
+- [ ] Multi-objective Pareto front view in the dashboard
+- [ ] Publish to PyPI
 
-- `PROMPT` environment variable (if set) overrides the default.
-- You can manage prompts via:
-  - `prompt_config.get_prompt()`
-  - `prompt_config.set_prompt_for_run(prompt)`
+## License
 
-Example:
-
-```bash
-set PROMPT="Explain GPUs simply."
-python benchmark.py
-```
-
----
-
-## 5. Development & linting
-
-Run Ruff and tests locally:
-
-```bash
-ruff check .
-pytest
-```
-
-The GitHub Actions CI workflow will run these on push and pull requests for the main branches.
-
----
-
-## 6. Notes
-
-- This is a **local experimentation tool**. It shells out to `llama.cpp` binaries, so make sure those are built and on your PATH (or adjust the runner accordingly).
-- Logs are written under `logs/`:
-  - `benchmark_history.csv` for optimisation and history
-  - `decision_trail.jsonl` for hardware decisions
-
+[MIT](LICENSE)

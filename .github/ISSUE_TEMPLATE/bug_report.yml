@@ -1,0 +1,30 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include the command you ran and its full output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: textarea
+    id: sysinfo
+    attributes:
+      label: "`llamapilot sysinfo --json` output"
+      render: json
+  - type: input
+    id: llama
+    attributes:
+      label: llama.cpp version
+      placeholder: "llama-cli --version"
+  - type: input
+    id: version
+    attributes:
+      label: llamapilot version
+      placeholder: "llamapilot --version"

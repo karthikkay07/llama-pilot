@@ -1,37 +1,67 @@
-name: CI Pipeline
+name: CI
 
 on:
   push:
-    branches:
-      - master
-      - development
-
+    branches: [master]
   pull_request:
-    branches:
-      - master
-      - development
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.10"
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: ruff check .
+      - run: ruff format --check .
+      - run: mypy src
 
-      - name: Install dependencies
+  test:
+    name: test (${{ matrix.os }}, py${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        python: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: macos-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -e ".[dev,dashboard]"
+      - run: pytest --cov --cov-report=term-missing --cov-report=xml
+      - name: CLI smoke test
         run: |
-          pip install -r requirements.txt
+          llamapilot --version
+          llamapilot run --runner simulated --data-dir .ci-data
+          llamapilot optimize --runner simulated -n 5 --seed 0 --data-dir .ci-data
 
-      - name: Lint with Ruff
-        run: |
-          ruff check .
-
-      - name: Run tests
-        run: |
-          PYTHONPATH=. pytest
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build twine
+      - run: python -m build
+      - run: twine check dist/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
